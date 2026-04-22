@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Strangers.IO</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Syne:wght@400;700;800&family=IBM+Plex+Mono:wght@400;500&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:       #0a0a0a;
+    --surface:  #111111;
+    --border:   #222222;
+    --accent:   #e8ff00;
+    --accent2:  #00ffcc;
+    --danger:   #ff3b3b;
+    --text:     #f0f0f0;
+    --muted:    #555555;
+    --radius:   4px;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    overflow: hidden;
+  }
+
+  /* ── NOISE OVERLAY ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 9999;
+    pointer-events: none;
+    opacity: 0.03;
+    background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E");
+    background-size: 256px;
+  }
+
+  /* ── SCANLINES ── */
+  body::after {
+    content: '';
+    position: fixed; inset: 0; z-index: 9998;
+    pointer-events: none;
+    background: repeating-linear-gradient(
+      0deg,
+      transparent,
+      transparent 2px,
+      rgba(0,0,0,0.08) 2px,
+      rgba(0,0,0,0.08) 4px
+    );
+  }
+
+  /* ── LAYOUT ── */
+  #app {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    height: 100vh;
+    max-width: 1400px;
+    margin: 0 auto;
+    padding: 0 16px;
+  }
+
+  /* ── HEADER ── */
+  header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 14px 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800;
+    font-size: 1.4rem;
+    letter-spacing: -0.03em;
+  }
+  .logo span { color: var(--accent); }
+
+  .status-pill {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 0.72rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .dot {
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    transition: background 0.3s;
+  }
+  .dot.connected { background: var(--accent2); box-shadow: 0 0 6px var(--accent2); }
+  .dot.waiting   { background: var(--accent);  box-shadow: 0 0 6px var(--accent); animation: pulse 1.2s infinite; }
+
+  @keyframes pulse {
+    0%,100% { opacity: 1; } 50% { opacity: 0.3; }
+  }
+
+  /* ── MAIN AREA ── */
+  main {
+    display: grid;
+    grid-template-columns: 1fr 340px;
+    gap: 12px;
+    padding: 12px 0;
+    min-height: 0;
+  }
+
+  /* ── VIDEO PANEL ── */
+  .video-panel {
+    display: grid;
+    grid-template-rows: 1fr auto;
+    gap: 10px;
+    min-height: 0;
+  }
+
+  .video-stack {
+    position: relative;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  #remoteVideo {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    display: block;
+    background: #000;
+  }
+
+  #localVideo {
+    position: absolute;
+    bottom: 14px; right: 14px;
+    width: 160px; height: 108px;
+    object-fit: cover;
+    border: 2px solid var(--accent);
+    border-radius: var(--radius);
+    background: #000;
+    z-index: 10;
+  }
+
+  .video-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    background: rgba(0,0,0,0.85);
+    z-index: 5;
+    transition: opacity 0.4s;
+  }
+  .video-overlay.hidden { opacity: 0; pointer-events: none; }
+
+  .overlay-icon {
+    font-size: 3rem;
+    animation: float 3s ease-in-out infinite;
+  }
+  @keyframes float {
+    0%,100% { transform: translateY(0); }
+    50%      { transform: translateY(-8px); }
+  }
+
+  .overlay-text {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem;
+    font-weight: 700;
+    color: var(--muted);
+    letter-spacing: 0.05em;
+  }
+  .overlay-sub {
+    font-size: 0.7rem;
+    color: var(--muted);
+    opacity: 0.6;
+  }
+
+  /* ── CONTROLS ── */
+  .controls {
+    display: flex;
+    gap: 10px;
+  }
+
+  .btn {
+    flex: 1;
+    padding: 13px 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--surface);
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.8rem;
+    font-weight: 500;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: all 0.15s;
+  }
+  .btn:hover   { border-color: var(--accent); color: var(--accent); }
+  .btn:active  { transform: scale(0.97); }
+
+  .btn-start {
+    background: var(--accent);
+    color: #000;
+    border-color: var(--accent);
+    font-weight: 700;
+  }
+  .btn-start:hover { background: #fff; color: #000; border-color: #fff; }
+
+  .btn-skip {
+    border-color: var(--accent2);
+    color: var(--accent2);
+  }
+  .btn-skip:hover { background: var(--accent2); color: #000; }
+  .btn-skip:disabled { opacity: 0.3; cursor: not-allowed; border-color: var(--border); color: var(--muted); }
+
+  .btn-stop {
+    border-color: var(--danger);
+    color: var(--danger);
+    flex: 0.5;
+  }
+  .btn-stop:hover { background: var(--danger); color: #fff; }
+
+  /* ── CHAT PANEL ── */
+  .chat-panel {
+    display: grid;
+    grid-template-rows: auto 1fr auto;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    overflow: hidden;
+  }
+
+  .chat-header {
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--border);
+    font-size: 0.68rem;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+
+  #messages {
+    overflow-y: auto;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    scroll-behavior: smooth;
+  }
+
+  #messages::-webkit-scrollbar { width: 4px; }
+  #messages::-webkit-scrollbar-track { background: transparent; }
+  #messages::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+
+  .msg {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    max-width: 85%;
+    animation: fadeUp 0.2s ease;
+  }
+  @keyframes fadeUp {
+    from { opacity: 0; transform: translateY(6px); }
+    to   { opacity: 1; transform: translateY(0); }
+  }
+
+  .msg.me    { align-self: flex-end; }
+  .msg.them  { align-self: flex-start; }
+  .msg.sys   { align-self: center; max-width: 100%; }
+
+  .msg-label {
+    font-size: 0.6rem;
+    color: var(--muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .msg.me .msg-label  { text-align: right; color: var(--accent); }
+  .msg.them .msg-label { color: var(--accent2); }
+
+  .msg-bubble {
+    padding: 8px 12px;
+    border-radius: 2px;
+    font-size: 0.82rem;
+    line-height: 1.5;
+    word-break: break-word;
+  }
+  .msg.me   .msg-bubble { background: var(--accent); color: #000; }
+  .msg.them .msg-bubble { background: #1a1a1a; border: 1px solid var(--border); }
+  .msg.sys  .msg-bubble {
+    background: transparent;
+    border: 1px dashed var(--border);
+    color: var(--muted);
+    font-size: 0.7rem;
+    text-align: center;
+    letter-spacing: 0.05em;
+  }
+
+  .chat-input-row {
+    display: flex;
+    border-top: 1px solid var(--border);
+  }
+
+  #chatInput {
+    flex: 1;
+    background: transparent;
+    border: none;
+    padding: 12px 14px;
+    color: var(--text);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 0.82rem;
+    outline: none;
+    resize: none;
+  }
+  #chatInput::placeholder { color: var(--muted); }
+  #chatInput:disabled { opacity: 0.3; }
+
+  .send-btn {
+    padding: 0 16px;
+    background: transparent;
+    border: none;
+    border-left: 1px solid var(--border);
+    color: var(--accent);
+    cursor: pointer;
+    font-size: 1rem;
+    transition: background 0.15s;
+  }
+  .send-btn:hover { background: rgba(232,255,0,0.08); }
+  .send-btn:disabled { opacity: 0.3; cursor: not-allowed; }
+
+  /* ── FOOTER ── */
+  footer {
+    padding: 10px 0;
+    border-top: 1px solid var(--border);
+    font-size: 0.65rem;
+    color: var(--muted);
+    text-align: center;
+    letter-spacing: 0.06em;
+  }
+
+  /* ── PERMISSION SCREEN ── */
+  #permScreen {
+    position: fixed; inset: 0; z-index: 100;
+    background: var(--bg);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 24px;
+    text-align: center;
+    padding: 32px;
+  }
+  #permScreen h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 2.6rem;
+    font-weight: 800;
+    letter-spacing: -0.04em;
+  }
+  #permScreen h1 span { color: var(--accent); }
+  #permScreen p { color: var(--muted); font-size: 0.85rem; line-height: 1.7; max-width: 380px; }
+  #permScreen .btn-start { padding: 14px 48px; font-size: 0.9rem; flex: none; }
+  #permErr { color: var(--danger); font-size: 0.8rem; display: none; }
+</style>
+</head>
+<body>
+
+<!-- Permission / Welcome Screen -->
+<div id="permScreen">
+  <div class="logo">strangers<span>.</span>io</div>
+  <h1>Talk to<br/><span>Strangers.</span></h1>
+  <p>Random 1-on-1 video chat with people around the world.<br/>No accounts. No history. Just conversations.</p>
+  <button class="btn btn-start" onclick="requestPermissions()">Allow Camera & Mic →</button>
+  <div id="permErr">⚠ Camera/mic access is required to use this app.</div>
+</div>
+
+<!-- Main App -->
+<div id="app" style="display:none">
+  <header>
+    <div class="logo">strangers<span>.</span>io</div>
+    <div class="status-pill">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">disconnected</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="video-panel">
+      <div class="video-stack">
+        <video id="remoteVideo" autoplay playsinline></video>
+        <video id="localVideo"  autoplay playsinline muted></video>
+        <div class="video-overlay" id="overlay">
+          <div class="overlay-icon">👤</div>
+          <div class="overlay-text">No one here yet</div>
+          <div class="overlay-sub">Press START to find someone</div>
+        </div>
+      </div>
+      <div class="controls">
+        <button class="btn btn-start" id="btnStart"  onclick="startSearch()">Start</button>
+        <button class="btn btn-skip"  id="btnSkip"   onclick="skip()" disabled>Next Stranger →</button>
+        <button class="btn btn-stop"  id="btnStop"   onclick="stopAll()">Stop</button>
+      </div>
+    </div>
+
+    <div class="chat-panel">
+      <div class="chat-header">// chat</div>
+      <div id="messages">
+        <div class="msg sys"><div class="msg-bubble">Press START to connect with a random stranger.</div></div>
+      </div>
+      <div class="chat-input-row">
+        <textarea id="chatInput" rows="1" placeholder="type a message..." disabled
+          onkeydown="handleKey(event)"></textarea>
+        <button class="send-btn" id="sendBtn" onclick="sendChat()" disabled>➤</button>
+      </div>
+    </div>
+  </main>
+
+  <footer>strangers.io — end-to-end encrypted peer-to-peer video · no recordings · no accounts</footer>
+</div>
+
+<script>
+// ── CONFIG ──────────────────────────────────────────────────
+// Change this to your server's address when deploying
+const WS_URL = 'ws://localhost:3000';
+
+const ICE_CONFIG = {
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },
+    { urls: 'stun:stun1.l.google.com:19302' },
+  ]
+};
+
+// ── STATE ────────────────────────────────────────────────────
+let localStream = null;
+let pc = null;      // RTCPeerConnection
+let ws = null;
+let myRole = null;  // 'caller' | 'callee'
+let connected = false;
+
+// ── ELEMENTS ─────────────────────────────────────────────────
+const localVideo  = document.getElementById('localVideo');
+const remoteVideo = document.getElementById('remoteVideo');
+const overlay     = document.getElementById('overlay');
+const statusDot   = document.getElementById('statusDot');
+const statusText  = document.getElementById('statusText');
+const btnSkip     = document.getElementById('btnSkip');
+const btnStart    = document.getElementById('btnStart');
+const chatInput   = document.getElementById('chatInput');
+const sendBtn     = document.getElementById('sendBtn');
+const messages    = document.getElementById('messages');
+
+// ── PERMISSIONS ───────────────────────────────────────────────
+async function requestPermissions() {
+  try {
+    localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
+    localVideo.srcObject = localStream;
+    document.getElementById('permScreen').style.display = 'none';
+    document.getElementById('app').style.display = 'grid';
+  } catch(e) {
+    document.getElementById('permErr').style.display = 'block';
+  }
+}
+
+// ── SIGNALING ─────────────────────────────────────────────────
+function connectWS() {
+  ws = new WebSocket(WS_URL);
+
+  ws.onopen = () => setStatus('searching', 'waiting');
+
+  ws.onmessage = async ({ data }) => {
+    const msg = JSON.parse(data);
+    switch (msg.type) {
+      case 'waiting':
+        setStatus('searching...', 'waiting');
+        sysMsg('Looking for a stranger...');
+        break;
+
+      case 'matched':
+        myRole = msg.role;
+        sysMsg('Connected! Say hello 👋');
+        setStatus('connected', 'connected');
+        connected = true;
+        btnSkip.disabled = false;
+        enableChat(true);
+        showOverlay(false);
+        await setupPeer();
+        if (myRole === 'caller') await makeOffer();
+        break;
+
+      case 'offer':
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        const answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        wsSend({ type: 'answer', sdp: pc.localDescription });
+        break;
+
+      case 'answer':
+        await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+        break;
+
+      case 'ice':
+        if (msg.candidate) await pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+        break;
+
+      case 'chat':
+        addMsg('them', msg.text);
+        break;
+
+      case 'partner_left':
+        sysMsg('Stranger disconnected. Searching for next...');
+        teardownPeer();
+        connected = false;
+        btnSkip.disabled = true;
+        enableChat(false);
+        showOverlay(true, '👤', 'Stranger left', 'finding next...');
+        // Auto re-queue
+        setTimeout(() => wsSend({ type: 'skip' }), 800);
+        break;
+    }
+  };
+
+  ws.onclose = () => {
+    setStatus('disconnected', '');
+    sysMsg('Server disconnected.');
+    connected = false;
+    enableChat(false);
+    btnSkip.disabled = true;
+  };
+
+  ws.onerror = () => sysMsg('⚠ Connection error. Is the server running?');
+}
+
+function wsSend(obj) {
+  if (ws && ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(obj));
+}
+
+// ── WEBRTC ────────────────────────────────────────────────────
+async function setupPeer() {
+  teardownPeer();
+  pc = new RTCPeerConnection(ICE_CONFIG);
+
+  // Add local tracks
+  localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
+
+  // Remote stream
+  const remoteStream = new MediaStream();
+  remoteVideo.srcObject = remoteStream;
+  pc.ontrack = ({ track }) => remoteStream.addTrack(track);
+
+  // ICE candidates
+  pc.onicecandidate = ({ candidate }) => {
+    if (candidate) wsSend({ type: 'ice', candidate });
+  };
+
+  pc.onconnectionstatechange = () => {
+    if (pc.connectionState === 'failed') {
+      sysMsg('⚠ Connection failed. Skipping...');
+      skip();
+    }
+  };
+}
+
+async function makeOffer() {
+  const offer = await pc.createOffer();
+  await pc.setLocalDescription(offer);
+  wsSend({ type: 'offer', sdp: pc.localDescription });
+}
+
+function teardownPeer() {
+  if (pc) { pc.close(); pc = null; }
+  remoteVideo.srcObject = null;
+}
+
+// ── CONTROLS ──────────────────────────────────────────────────
+function startSearch() {
+  if (!localStream) { alert('Camera/mic not ready.'); return; }
+  showOverlay(true, '🔍', 'Searching...', 'finding a stranger');
+  connectWS();
+  btnStart.disabled = true;
+}
+
+function skip() {
+  sysMsg('Skipping...');
+  teardownPeer();
+  connected = false;
+  enableChat(false);
+  btnSkip.disabled = true;
+  showOverlay(true, '🔍', 'Searching...', 'finding next stranger');
+  wsSend({ type: 'skip' });
+}
+
+function stopAll() {
+  teardownPeer();
+  if (ws) { ws.close(); ws = null; }
+  connected = false;
+  enableChat(false);
+  btnSkip.disabled = true;
+  btnStart.disabled = false;
+  setStatus('disconnected', '');
+  showOverlay(true, '👤', 'Stopped', 'press START to try again');
+  sysMsg('Session ended.');
+}
+
+// ── CHAT ──────────────────────────────────────────────────────
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); }
+}
+
+function sendChat() {
+  const text = chatInput.value.trim();
+  if (!text || !connected) return;
+  wsSend({ type: 'chat', text });
+  addMsg('me', text);
+  chatInput.value = '';
+}
+
+function addMsg(who, text) {
+  const label = who === 'me' ? 'you' : 'stranger';
+  const div = document.createElement('div');
+  div.className = `msg ${who}`;
+  div.innerHTML = `<div class="msg-label">${label}</div><div class="msg-bubble">${escHtml(text)}</div>`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function sysMsg(text) {
+  const div = document.createElement('div');
+  div.className = 'msg sys';
+  div.innerHTML = `<div class="msg-bubble">${text}</div>`;
+  messages.appendChild(div);
+  messages.scrollTop = messages.scrollHeight;
+}
+
+function enableChat(on) {
+  chatInput.disabled = !on;
+  sendBtn.disabled = !on;
+  if (on) chatInput.focus();
+}
+
+function escHtml(str) {
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+// ── UI HELPERS ────────────────────────────────────────────────
+function showOverlay(show, icon='', title='', sub='') {
+  if (show) {
+    overlay.querySelector('.overlay-icon').textContent = icon;
+    overlay.querySelector('.overlay-text').textContent = title;
+    overlay.querySelector('.overlay-sub').textContent  = sub;
+    overlay.classList.remove('hidden');
+  } else {
+    overlay.classList.add('hidden');
+  }
+}
+
+function setStatus(label, type) {
+  statusText.textContent = label;
+  statusDot.className = 'dot ' + type;
+}
+</script>
+</body>
+</html>
